@@ -103,6 +103,30 @@ value, expiresAt, ok := cache.GetWithExpiration("user:42")
 
 Other methods: `SetWithTTL`, `GetAndRefresh` (a hit restarts the item's TTL), `Delete`, `DeleteExpired`, `Len`, `Stats`, `Save`.
 
+### Sharding
+
+For heavy parallel access from many goroutines, `keepcache.NewSharded(cfg, n)` returns a `*ShardedCache` with the same methods as `Cache`. It splits the keys over `n` independent shards so goroutines stop contending on one lock. Plain `New` is unchanged and pays nothing for it.
+
+- `MaxItems` is split per shard as `ceil(MaxItems/n)`, and each shard evicts its soonest-expiring item, so the limit is approximate overall.
+- `Save` snapshots the shards one after another, not at a single instant.
+- The backup file has the same format as `Cache`'s, so the two are interchangeable.
+
+```go
+cache, err := keepcache.NewSharded(keepcache.Config[string, int]{}, 8)
+if err != nil {
+	log.Fatal(err)
+}
+
+cache.Set("answer", 42)
+
+value, ok := cache.Get("answer")
+fmt.Println(value, ok)
+
+_, ok = cache.Get("missing")
+fmt.Println(ok)
+fmt.Println(cache.Len())
+```
+
 ## Comparison
 
 | | keepcache | patrickmn/go-cache | jellydator/ttlcache/v3 |
@@ -120,15 +144,15 @@ Other methods: `SetWithTTL`, `GetAndRefresh` (a hit restarts the item's TTL), `D
 
 go1.26.2, linux/amd64, 12th Gen Intel i7-1255U, GOMAXPROCS 12, `-count 10`, median per benchstat.
 
-| Benchmark | keepcache | go-cache | ttlcache v3 |
-|---|---|---|---|
-| Set (existing key) | 190 ns | 72 ns, 7 B/op | 268 ns |
-| Set (parallel) | 243 ns | 240 ns, 8 B/op | 313 ns |
-| Get | 52 ns | 49 ns | 82 ns |
-| Get (parallel) | 78 ns | 71 ns | 211 ns |
-| 90% get / 10% set (parallel) | 83 ns | 85 ns | 214 ns |
+| Benchmark | keepcache | keepcache-sharded16 | go-cache | ttlcache v3 |
+|---|---|---|---|---|
+| Set (existing key) | 190 ns | 190 ns | 72 ns, 7 B/op | 268 ns |
+| Set (parallel) | 243 ns | 92 ns | 240 ns, 8 B/op | 313 ns |
+| Get | 52 ns | 62 ns | 49 ns | 82 ns |
+| Get (parallel) | 78 ns | 34 ns | 71 ns | 211 ns |
+| 90% get / 10% set (parallel) | 83 ns | 76 ns | 85 ns | 214 ns |
 
-All keepcache operations allocate 0 B/op; ttlcache also allocates 0 B/op; go-cache allocates 7–8 B/op on Set.
+All keepcache operations (plain and sharded) allocate 0 B/op; ttlcache also allocates 0 B/op; go-cache allocates 7–8 B/op on Set. The sharded column (16 shards) was measured in a separate benchstat run against plain keepcache, so its plain baselines differ slightly from the column beside it. Sharding pays off for parallel Get and Set, not for single-goroutine or read-mostly mixed loads.
 
 Reads take a shared read lock, so parallel reads scale like go-cache, and parallel writes are on par with it. A single goroutine's Set is slower than go-cache because each write updates the expiry heap (O(log n)), which lets cleanup touch only expired items instead of scanning the whole map under the lock.
 

@@ -162,42 +162,47 @@ func decodeSnapshot[K comparable, V any](r io.Reader, limit int64) (snapshot[K, 
 
 // load restores the backup file into an empty cache. A missing file is not an
 // error. Expired items are dropped.
-func (c *Cache[K, V]) load() error {
-	if err := removeStaleTempFiles(filepath.Dir(c.cfg.BackupPath)); err != nil {
-		return err
-	}
-	f, info, err := openBackup(c.cfg.BackupPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	// Read-only file: a Close error cannot lose data, so it is ignored.
-	defer func() { _ = f.Close() }()
-
-	if info.Size() > c.cfg.MaxBackupSize {
-		return fmt.Errorf("backup is %d bytes, limit %d: %w", info.Size(), c.cfg.MaxBackupSize, ErrCorruptBackup)
-	}
-	return c.decodeAndRestore(f)
-}
-
-// decodeAndRestore decodes r and fills the cache from it.
-func (c *Cache[K, V]) decodeAndRestore(r io.Reader) (err error) {
-	// The data is untrusted: a crafted snapshot can hold values that panic in
-	// map or heap operations (e.g. unhashable dynamic types behind an interface
-	// key). A panic here must not escape New.
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("restore: %w: panic: %v", ErrCorruptBackup, p)
-		}
-	}()
-	snap, err := decodeSnapshot[K, V](r, c.cfg.MaxBackupSize)
+func (c *Cache[K, V]) load() (err error) {
+	defer recoverCorrupt(&err)
+	snap, err := readBackup[K, V](c.cfg.BackupPath, c.cfg.MaxBackupSize)
 	if err != nil {
 		return err
 	}
 	c.restore(snap)
 	return nil
+}
+
+// recoverCorrupt turns a panic into an error wrapping ErrCorruptBackup. The
+// data is untrusted: a crafted snapshot can hold values that panic in map,
+// hash or heap operations (e.g. unhashable dynamic types behind an interface
+// key). A panic must not escape New.
+func recoverCorrupt(err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("restore: %w: panic: %v", ErrCorruptBackup, p)
+	}
+}
+
+// readBackup removes stale temp files next to path and decodes the backup. A
+// missing file yields an empty snapshot and no error.
+func readBackup[K comparable, V any](path string, maxSize int64) (snapshot[K, V], error) {
+	var empty snapshot[K, V]
+	if err := removeStaleTempFiles(filepath.Dir(path)); err != nil {
+		return empty, err
+	}
+	f, info, err := openBackup(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return empty, nil
+	}
+	if err != nil {
+		return empty, err
+	}
+	// Read-only file: a Close error cannot lose data, so it is ignored.
+	defer func() { _ = f.Close() }()
+
+	if info.Size() > maxSize {
+		return empty, fmt.Errorf("backup is %d bytes, limit %d: %w", info.Size(), maxSize, ErrCorruptBackup)
+	}
+	return decodeSnapshot[K, V](f, maxSize)
 }
 
 // openBackup opens path read-only after checking that it is a regular file

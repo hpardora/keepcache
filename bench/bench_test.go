@@ -17,6 +17,8 @@ const (
 	ttl      = 5 * time.Minute
 	// one write per writeEvery operations in the mixed workload (10% sets).
 	writeEvery = 10
+	// benchShards matches the shard count measured in issue #11.
+	benchShards = 16
 )
 
 var keys = func() []string {
@@ -44,6 +46,10 @@ func stores(tb testing.TB) []store {
 	if err != nil {
 		tb.Fatalf("new keepcache: %v", err)
 	}
+	sc, err := keepcache.NewSharded(keepcache.Config[string, int]{TTL: ttl}, benchShards)
+	if err != nil {
+		tb.Fatalf("new sharded keepcache: %v", err)
+	}
 	gc := gocache.New(ttl, 0)
 	tc := ttlcache.New(
 		ttlcache.WithTTL[string, int](ttl),
@@ -55,6 +61,11 @@ func stores(tb testing.TB) []store {
 			name: "keepcache",
 			set:  mc.Set,
 			get:  func(k string) bool { _, ok := mc.Get(k); return ok },
+		},
+		{
+			name: "keepcache-sharded16",
+			set:  sc.Set,
+			get:  func(k string) bool { _, ok := sc.Get(k); return ok },
 		},
 		{
 			name: "go-cache",

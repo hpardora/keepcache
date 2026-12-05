@@ -55,6 +55,26 @@ func ExampleNew_custom() {
 	// 1
 }
 
+func ExampleNewSharded() {
+	cache, err := keepcache.NewSharded(keepcache.Config[string, int]{}, 8)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	cache.Set("answer", 42)
+
+	value, ok := cache.Get("answer")
+	fmt.Println(value, ok)
+
+	_, ok = cache.Get("missing")
+	fmt.Println(ok)
+	fmt.Println(cache.Len())
+	// Output:
+	// 42 true
+	// false
+	// 1
+}
+
 func ExampleCache_GetAndRefresh() {
 	cache, err := keepcache.New(keepcache.Config[string, string]{TTL: time.Minute})
 	if err != nil {
