@@ -3,6 +3,10 @@
 //
 // The cache starts no goroutines. Expired items are removed lazily on access
 // and by DeleteExpired.
+//
+// New returns a Cache guarded by one lock. For heavy parallel access,
+// NewSharded returns a ShardedCache with the same methods that spreads keys
+// over independent shards.
 package keepcache
 
 import (
