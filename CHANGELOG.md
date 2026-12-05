@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/hpardora/keepcache/compare/v1.2.0...v1.3.0) (2026-12-05)
+
+
+### Features
+
+* add opt-in ShardedCache for parallel workloads ([#15](https://github.com/hpardora/keepcache/issues/15)) ([02699f4](https://github.com/hpardora/keepcache/commit/02699f46edcb4fdbe776deefc26a3184fe354c52)), closes [#11](https://github.com/hpardora/keepcache/issues/11)
+
+
+### Documentation
+
+* remove retired Go Report Card badge ([a6b447f](https://github.com/hpardora/keepcache/commit/a6b447f281f8cb4a98c3982e3eaff7a4ee0a3345))
+
 ## [1.2.0](https://github.com/hpardora/keepcache/compare/v1.1.0...v1.2.0) (2026-11-22)
 
 
