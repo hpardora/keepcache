@@ -1,6 +1,6 @@
 # keepcache
 
-Generic in-memory TTL cache for Go with per-item TTL, eviction callbacks, a size limit and crash-safe file persistence. Zero dependencies.
+Generic in-memory TTL cache for Go with per-item TTL, eviction callbacks, a size limit, crash-safe file persistence and an opt-in sharded mode for heavy parallel load. Zero dependencies.
 
 [![CI](https://github.com/hpardora/keepcache/actions/workflows/ci.yml/badge.svg)](https://github.com/hpardora/keepcache/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/hpardora/keepcache.svg)](https://pkg.go.dev/github.com/hpardora/keepcache)
@@ -137,24 +137,27 @@ fmt.Println(cache.Len())
 | Size limit | yes | no | yes |
 | File persistence | yes | yes (`Save`/`Load`, not atomic) | no |
 | Atomic backup writes | yes (temp file + rename) | no | n/a |
+| Sharded mode for parallel load | yes (opt-in, `NewSharded`) | no | no |
 | Explicit goroutine lifecycle (no finalizer) | yes (`Run(ctx)`) | no (janitor stopped by finalizer) | yes (`Start`/`Stop`) |
 | Maintained | yes | no (last release 2017) | yes |
 
 ## Benchmarks
 
-go1.26.2, linux/amd64, 12th Gen Intel i7-1255U, GOMAXPROCS 12, `-count 10`, median per benchstat.
+go1.26.2, linux/amd64, 12th Gen Intel i7-1255U, GOMAXPROCS 6, `-count 10`, median per benchstat, all caches in one run.
 
-| Benchmark | keepcache | keepcache-sharded16 | go-cache | ttlcache v3 |
+| Benchmark | keepcache | keepcache sharded (16) | go-cache | ttlcache v3 |
 |---|---|---|---|---|
-| Set (existing key) | 190 ns | 190 ns | 72 ns, 7 B/op | 268 ns |
-| Set (parallel) | 243 ns | 92 ns | 240 ns, 8 B/op | 313 ns |
-| Get | 52 ns | 62 ns | 49 ns | 82 ns |
-| Get (parallel) | 78 ns | 34 ns | 71 ns | 211 ns |
-| 90% get / 10% set (parallel) | 83 ns | 76 ns | 85 ns | 214 ns |
+| Set (existing key) | 195 ns | 196 ns | 71 ns, 7 B/op | 274 ns |
+| Set (parallel) | 219 ns | 92 ns | 169 ns, 8 B/op | 323 ns |
+| Get | 50 ns | 60 ns | 47 ns | 89 ns |
+| Get (parallel) | 73 ns | 23 ns | 69 ns | 159 ns |
+| 90% get / 10% set (parallel) | 73 ns | 76 ns | 77 ns | 154 ns |
 
-All keepcache operations (plain and sharded) allocate 0 B/op; ttlcache also allocates 0 B/op; go-cache allocates 7–8 B/op on Set. The sharded column (16 shards) was measured in a separate benchstat run against plain keepcache, so its plain baselines differ slightly from the column beside it. Sharding pays off for parallel Get and Set, not for single-goroutine or read-mostly mixed loads.
+keepcache (plain and sharded) and ttlcache allocate 0 B/op; go-cache allocates 7–8 B/op on Set.
 
-Reads take a shared read lock, so parallel reads scale like go-cache, and parallel writes are on par with it. A single goroutine's Set is slower than go-cache because each write updates the expiry heap (O(log n)), which lets cleanup touch only expired items instead of scanning the whole map under the lock.
+Reads take a shared read lock, so parallel reads scale like go-cache. A single goroutine's Set is slower than go-cache because each write updates the expiry heap (O(log n)), which lets cleanup touch only expired items instead of scanning the whole map under the lock; under parallel writes plain keepcache is about 30% behind go-cache.
+
+The sharded cache splits the lock 16 ways: parallel Get is 3× faster and parallel Set 2.4× faster than plain keepcache, ahead of both other caches. It costs about 10 ns on a single goroutine's Get (hashing the key) and gains nothing on the read-mostly mixed load, so use `NewSharded` only when many goroutines hit the cache at once.
 
 Reproduce: `cd bench && go test -run '^$' -bench . -benchmem -count 10`
 
